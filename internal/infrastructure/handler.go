@@ -19,6 +19,7 @@ import (
 	"github.com/anchoranger/harbour/internal/infrastructure/file"
 
 	"github.com/anchoranger/harbour/gen/harbour/incident/v1/incidentv1connect"
+	cargohandler "github.com/anchoranger/harbour/internal/application/cargo/handlers"
 
 	"github.com/anchoranger/harbour/gen/harbour/cargo/v1/cargov1connect"
 	"github.com/anchoranger/harbour/gen/harbour/container/v1/containerv1connect"
@@ -86,7 +87,7 @@ func NewHandler(pool *database.Pool, redis *redis.Client, logger *otelzap.Logger
 	incidentv1connect.RegisterIncidentServiceHandler(server, incidenthandler.NewHandler(pool, logger))
 	tenantv1connect.RegisterTenantServiceHandler(server, tenanthandler.NewHandler(pool, logger))
 	filev1connect.RegisterFileServiceHandler(server, filehandler.NewHandler(pool, logger, filestore))
-	cargov1connect.RegisterCargoServiceHandler(server, &cargov1connect.UnimplementedCargoServiceHandler{})
+	cargov1connect.RegisterCargoServiceHandler(server, cargohandler.NewHandler(pool, logger))
 	containerv1connect.RegisterContainerServiceHandler(server, &containerv1connect.UnimplementedContainerServiceHandler{})
 	dashboardv1connect.RegisterUserDashboardServiceHandler(server, &dashboardv1connect.UnimplementedUserDashboardServiceHandler{})
 	dashboardv1connect.RegisterDashboardServiceHandler(server, &dashboardv1connect.UnimplementedDashboardServiceHandler{})

@@ -16,19 +16,22 @@ func (s *NotificationService) CreateNotification(
 	createdBy int64,
 	request *notificationv1.CreateNotificationRequest,
 ) (*notificationv1.CreateNotificationResponse, error) {
-	userIDs, err := recipientIDs(request.GetRecipients())
-	if err != nil {
-		return nil, err
-	}
-
 	createdID, err := s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (int64, error) {
 		queries := models.New(tx)
 
+		recipients, err := resolveRecipients(ctx, queries, request.GetRecipients())
+		if err != nil {
+			return 0, err
+		}
+		userIDs := make([]int64, 0, len(recipients))
+		for _, recipient := range recipients {
+			userIDs = append(userIDs, recipient.userID)
+		}
 		existingUsers, err := queries.CountExistingUsers(ctx, userIDs)
 		if err != nil {
 			return 0, fmt.Errorf("check notification recipients: %w", err)
 		}
-		if existingUsers != int64(len(userIDs)) {
+		if existingUsers != int64(len(recipients)) {
 			return 0, ErrRecipientNotFound
 		}
 
@@ -41,11 +44,11 @@ func (s *NotificationService) CreateNotification(
 			return 0, fmt.Errorf("create notification: %w", err)
 		}
 
-		for _, recipient := range request.GetRecipients() {
+		for _, recipient := range recipients {
 			if err := queries.CreateNotificationDispatch(ctx, &models.CreateNotificationDispatchParams{
 				NotificationID: notificationID,
-				UserID:         recipient.GetUserId(),
-				IsImportant:    recipient.GetIsImportant(),
+				UserID:         recipient.userID,
+				IsImportant:    recipient.isImportant,
 			}); err != nil {
 				return 0, fmt.Errorf("create notification dispatch: %w", err)
 			}

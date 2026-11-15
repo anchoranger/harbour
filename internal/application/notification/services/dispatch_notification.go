@@ -16,12 +16,7 @@ func (s *NotificationService) DispatchNotification(
 	tenantID int64,
 	request *notificationv1.DispatchNotificationRequest,
 ) (*notificationv1.DispatchNotificationResponse, error) {
-	userIDs, err := recipientIDs(request.GetRecipients())
-	if err != nil {
-		return nil, err
-	}
-
-	_, err = s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+	_, err := s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
 		queries := models.New(tx)
 
 		_, err := queries.GetNotificationSummary(ctx, request.GetNotificationId())
@@ -32,30 +27,27 @@ func (s *NotificationService) DispatchNotification(
 			return struct{}{}, fmt.Errorf("get notification: %w", err)
 		}
 
+		recipients, err := resolveRecipients(ctx, queries, request.GetRecipients())
+		if err != nil {
+			return struct{}{}, err
+		}
+		userIDs := make([]int64, 0, len(recipients))
+		for _, recipient := range recipients {
+			userIDs = append(userIDs, recipient.userID)
+		}
 		existingUsers, err := queries.CountExistingUsers(ctx, userIDs)
 		if err != nil {
 			return struct{}{}, fmt.Errorf("check notification recipients: %w", err)
 		}
-		if existingUsers != int64(len(userIDs)) {
+		if existingUsers != int64(len(recipients)) {
 			return struct{}{}, ErrRecipientNotFound
 		}
 
-		existingRecipients, err := queries.CountExistingNotificationRecipients(ctx, &models.CountExistingNotificationRecipientsParams{
-			NotificationID: request.GetNotificationId(),
-			UserIds:        userIDs,
-		})
-		if err != nil {
-			return struct{}{}, fmt.Errorf("check existing notification dispatches: %w", err)
-		}
-		if existingRecipients > 0 {
-			return struct{}{}, ErrAlreadyDispatched
-		}
-
-		for _, recipient := range request.GetRecipients() {
+		for _, recipient := range recipients {
 			if err := queries.CreateNotificationDispatch(ctx, &models.CreateNotificationDispatchParams{
 				NotificationID: request.GetNotificationId(),
-				UserID:         recipient.GetUserId(),
-				IsImportant:    recipient.GetIsImportant(),
+				UserID:         recipient.userID,
+				IsImportant:    recipient.isImportant,
 			}); err != nil {
 				return struct{}{}, fmt.Errorf("create notification dispatch: %w", err)
 			}
