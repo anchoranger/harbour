@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 
-	"connectrpc.com/connect/v2"
-
 	authv1 "github.com/anchoranger/harbour/gen/harbour/auth/v1"
 	"github.com/anchoranger/harbour/internal/application/auth/services"
 	"github.com/anchoranger/harbour/internal/application/common"
@@ -22,11 +20,8 @@ import (
 func (s *AuthHandler) Login(ctx context.Context, req *authv1.LoginRequest) (*authv1.LoginResponse, error) {
 	userClaims, err := s.service.AuthenticateWithUsernamePassword(ctx, req.TenantId, req.Username, req.Password)
 	if err != nil {
-		switch {
-		case errors.Is(err, services.ErrTenantNotFound):
-			return nil, connect.NewError(connect.CodeNotFound, err.Error())
-		case errors.Is(err, services.ErrInvalidCredentials):
-			return nil, connect.NewError(connect.CodeUnauthenticated, err.Error())
+		if errors.Is(err, services.ErrAuthenticationFailed) {
+			return nil, common.ErrUnauthenticated
 		}
 
 		return nil, common.ErrInternal
