@@ -116,11 +116,6 @@ FROM notification_dispatches d
 WHERE d.notification_id = $1
 ORDER BY d.sent_at DESC, d.user_id;
 
--- name: CountExistingUsers :one
-SELECT COUNT(*)::bigint
-FROM users
-WHERE id = ANY (sqlc.arg(user_ids)::bigint[]);
-
 -- Roles shown in the administrator's responsibility-based recipient selector.
 -- name: ListNotificationRecipientRoles :many
 SELECT r.id,
@@ -131,35 +126,22 @@ FROM roles r
 GROUP BY r.id
 ORDER BY r.name, r.id;
 
--- name: NotificationRecipientRoleExists :one
-SELECT EXISTS(
-           SELECT 1
-           FROM roles
-           WHERE id = sqlc.arg(role_id)
-       );
-
--- name: ListNotificationUserIDsByRole :many
-SELECT user_id
-FROM user_roles
-WHERE role_id = sqlc.arg(role_id)
-ORDER BY user_id;
-
--- name: ListAllNotificationUserIDs :many
-SELECT id
-FROM users
-ORDER BY id;
-
--- Users who can administrate the tenant. CREATE_USER is currently the shared
--- administrator policy; the role-name fallback supports existing tenant data.
--- name: ListAdministratorUserIDs :many
-SELECT DISTINCT ur.user_id
-FROM user_roles ur
-         JOIN roles r ON r.id = ur.role_id
-         LEFT JOIN roles_policies rp ON rp.role_id = r.id
-WHERE (rp.resource = 'CREATE_USER' AND rp.action = 'allow')
-   OR lower(r.name) = 'admin'
-   OR lower(r.name) LIKE '%administrator%'
-ORDER BY ur.user_id;
+-- Resolves direct users, role members and an optional tenant-wide broadcast in
+-- one query. The service maps each matched role back to its importance flag.
+-- name: ResolveNotificationRecipients :many
+SELECT u.id AS user_id,
+       COALESCE(
+           array_agg(DISTINCT ur.role_id)
+               FILTER (WHERE ur.role_id = ANY (sqlc.arg(role_ids)::bigint[])),
+           ARRAY[]::bigint[]
+       )::bigint[] AS role_ids
+FROM users u
+         LEFT JOIN user_roles ur ON ur.user_id = u.id
+WHERE sqlc.arg(all_users)::boolean
+   OR u.id = ANY (sqlc.arg(user_ids)::bigint[])
+   OR ur.role_id = ANY (sqlc.arg(role_ids)::bigint[])
+GROUP BY u.id
+ORDER BY u.id;
 
 -- name: CountExistingNotificationRecipients :one
 SELECT COUNT(*)::bigint

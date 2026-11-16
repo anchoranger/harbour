@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -9,7 +10,6 @@ import (
 
 	models "github.com/anchoranger/harbour/gen/dbsqlc/multitenant"
 	taskv1 "github.com/anchoranger/harbour/gen/harbour/task/v1"
-	notificationservices "github.com/anchoranger/harbour/internal/application/notification/services"
 )
 
 func (s *TaskService) UpdateTask(ctx context.Context, tenantID, userID int64, request *taskv1.UpdateTaskRequest) (*taskv1.UpdateTaskResponse, error) {
@@ -27,7 +27,7 @@ func (s *TaskService) UpdateTask(ctx context.Context, tenantID, userID int64, re
 		endAt = info.GetEndAt().AsTime()
 	}
 
-	updatedRows, err := s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (int64, error) {
+	_, err := s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (int64, error) {
 		queries := models.New(tx)
 
 		if info.AssignedUserId != nil {
@@ -49,7 +49,7 @@ func (s *TaskService) UpdateTask(ctx context.Context, tenantID, userID int64, re
 			}
 		}
 
-		updatedRows, err := queries.UpdateTask(ctx, &models.UpdateTaskParams{
+		updatedTask, err := queries.UpdateTask(ctx, &models.UpdateTaskParams{
 			UpdateAssignedUser: info.AssignedUserId != nil,
 			AssignedUserID:     info.GetAssignedUserId(),
 			UpdatePort:         info.PortId != nil,
@@ -64,31 +64,26 @@ func (s *TaskService) UpdateTask(ctx context.Context, tenantID, userID int64, re
 			EndAt:              endAt,
 			TaskID:             request.GetTaskId(),
 		})
-		if err != nil || updatedRows == 0 {
-			return updatedRows, err
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrTaskNotFound
 		}
-
-		task, err := queries.GetTaskSummary(ctx, request.GetTaskId())
 		if err != nil {
-			return 0, fmt.Errorf("get updated task: %w", err)
+			return 0, fmt.Errorf("update task: %w", err)
 		}
-		if err := notificationservices.CreateAutomaticNotification(
+		if err := s.notificationDispatch.Create(
 			ctx,
 			queries,
 			userID,
-			"Task updated: "+task.Name,
-			fmt.Sprintf("Task TSK-%d details have been updated.", task.ID),
-			task.AssignedUserID,
+			"Task updated: "+updatedTask.Name,
+			fmt.Sprintf("Task TSK-%d details have been updated.", updatedTask.ID),
+			updatedTask.AssignedUserID,
 		); err != nil {
 			return 0, err
 		}
-		return updatedRows, nil
+		return updatedTask.ID, nil
 	})
 	if err != nil {
 		return nil, err
-	}
-	if updatedRows == 0 {
-		return nil, ErrTaskNotFound
 	}
 	return &taskv1.UpdateTaskResponse{}, nil
 }

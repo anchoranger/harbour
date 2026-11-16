@@ -16,31 +16,20 @@ func (s *NotificationService) DispatchNotification(
 	tenantID int64,
 	request *notificationv1.DispatchNotificationRequest,
 ) (*notificationv1.DispatchNotificationResponse, error) {
-	_, err := s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (struct{}, error) {
+	return s.pool.WithTenantSchema(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) (*notificationv1.DispatchNotificationResponse, error) {
 		queries := models.New(tx)
 
 		_, err := queries.GetNotificationSummary(ctx, request.GetNotificationId())
 		if errors.Is(err, pgx.ErrNoRows) {
-			return struct{}{}, ErrNotificationNotFound
+			return nil, ErrNotificationNotFound
 		}
 		if err != nil {
-			return struct{}{}, fmt.Errorf("get notification: %w", err)
+			return nil, fmt.Errorf("get notification: %w", err)
 		}
 
-		recipients, err := resolveRecipients(ctx, queries, request.GetRecipients())
+		recipients, err := resolveRecipients(ctx, queries, request.GetRecipients(), request.GetAllUsers())
 		if err != nil {
-			return struct{}{}, err
-		}
-		userIDs := make([]int64, 0, len(recipients))
-		for _, recipient := range recipients {
-			userIDs = append(userIDs, recipient.userID)
-		}
-		existingUsers, err := queries.CountExistingUsers(ctx, userIDs)
-		if err != nil {
-			return struct{}{}, fmt.Errorf("check notification recipients: %w", err)
-		}
-		if existingUsers != int64(len(recipients)) {
-			return struct{}{}, ErrRecipientNotFound
+			return nil, err
 		}
 
 		for _, recipient := range recipients {
@@ -49,13 +38,9 @@ func (s *NotificationService) DispatchNotification(
 				UserID:         recipient.userID,
 				IsImportant:    recipient.isImportant,
 			}); err != nil {
-				return struct{}{}, fmt.Errorf("create notification dispatch: %w", err)
+				return nil, fmt.Errorf("create notification dispatch: %w", err)
 			}
 		}
-		return struct{}{}, nil
+		return &notificationv1.DispatchNotificationResponse{}, nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return &notificationv1.DispatchNotificationResponse{}, nil
 }

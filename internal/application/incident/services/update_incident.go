@@ -9,7 +9,6 @@ import (
 
 	models "github.com/anchoranger/harbour/gen/dbsqlc/multitenant"
 	incidentv1 "github.com/anchoranger/harbour/gen/harbour/incident/v1"
-	notificationservices "github.com/anchoranger/harbour/internal/application/notification/services"
 )
 
 func (s *IncidentService) UpdateIncident(ctx context.Context, tenantID, userID int64, request *incidentv1.UpdateIncidentRequest) (*incidentv1.UpdateIncidentResponse, error) {
@@ -79,17 +78,13 @@ func (s *IncidentService) UpdateIncident(ctx context.Context, tenantID, userID i
 			return updatedRows, err
 		}
 
-		incident, err := queries.GetIncidentSummary(ctx, request.GetId())
-		if err != nil {
-			return 0, fmt.Errorf("get updated incident: %w", err)
-		}
-		if err := notificationservices.CreateAutomaticNotification(
+		if err := s.notificationDispatch.Create(
 			ctx,
 			queries,
 			userID,
-			fmt.Sprintf("Incident INC-%d updated", incident.ID),
+			fmt.Sprintf("Incident INC-%d updated", request.GetId()),
 			"An incident you reported has been updated.",
-			incident.CreatedBy,
+			current.CreatedBy,
 		); err != nil {
 			return 0, err
 		}
