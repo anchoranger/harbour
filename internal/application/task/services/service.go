@@ -1,11 +1,15 @@
 package services
 
-import "github.com/anchoranger/harbour/internal/infrastructure/database"
+import (
+	notificationservices "github.com/anchoranger/harbour/internal/application/notification/services"
+	"github.com/anchoranger/harbour/internal/infrastructure/database"
+)
 
 type TaskService struct {
-	pool *database.Pool
+	pool                 *database.Pool
+	notificationDispatch *notificationservices.NotificationDispatch
 }
 
-func NewService(pool *database.Pool) *TaskService {
-	return &TaskService{pool: pool}
+func NewService(pool *database.Pool, notificationDispatch *notificationservices.NotificationDispatch) *TaskService {
+	return &TaskService{pool: pool, notificationDispatch: notificationDispatch}
 }

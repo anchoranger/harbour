@@ -3,7 +3,6 @@ package services
 import (
 	"context"
 	"fmt"
-	"sort"
 	"time"
 
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -59,38 +58,49 @@ func resolveRecipients(
 	ctx context.Context,
 	queries *models.Queries,
 	recipients []*notificationv1.NotificationRecipient,
+	allUsers *notificationv1.AllUsersNotificationRecipient,
 ) ([]resolvedRecipient, error) {
-	resolved := make(map[int64]bool)
+	userImportance := make(map[int64]bool)
+	roleImportance := make(map[int64]bool)
+	userIDs := make([]int64, 0, len(recipients))
+	roleIDs := make([]int64, 0, len(recipients))
 
 	for _, recipient := range recipients {
-		var userIDs []int64
 		switch target := recipient.GetTarget().(type) {
 		case *notificationv1.NotificationRecipient_UserId:
-			userIDs = []int64{target.UserId}
+			if _, exists := userImportance[target.UserId]; !exists {
+				userIDs = append(userIDs, target.UserId)
+			}
+			userImportance[target.UserId] = userImportance[target.UserId] || recipient.GetIsImportant()
 		case *notificationv1.NotificationRecipient_RoleId:
-			exists, err := queries.NotificationRecipientRoleExists(ctx, target.RoleId)
-			if err != nil {
-				return nil, fmt.Errorf("check notification recipient role: %w", err)
+			if _, exists := roleImportance[target.RoleId]; !exists {
+				roleIDs = append(roleIDs, target.RoleId)
 			}
-			if !exists {
-				return nil, ErrRecipientNotFound
-			}
-			userIDs, err = queries.ListNotificationUserIDsByRole(ctx, target.RoleId)
-			if err != nil {
-				return nil, fmt.Errorf("list notification users by role: %w", err)
-			}
-		case *notificationv1.NotificationRecipient_AllUsers:
-			var err error
-			userIDs, err = queries.ListAllNotificationUserIDs(ctx)
-			if err != nil {
-				return nil, fmt.Errorf("list all notification users: %w", err)
-			}
+			roleImportance[target.RoleId] = roleImportance[target.RoleId] || recipient.GetIsImportant()
 		default:
 			return nil, ErrRecipientNotFound
 		}
+	}
 
-		for _, userID := range userIDs {
-			resolved[userID] = resolved[userID] || recipient.GetIsImportant()
+	rows, err := queries.ResolveNotificationRecipients(ctx, &models.ResolveNotificationRecipientsParams{
+		UserIds:  userIDs,
+		RoleIds:  roleIDs,
+		AllUsers: allUsers != nil,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("resolve notification recipients: %w", err)
+	}
+
+	resolved := make(map[int64]resolvedRecipient, len(rows))
+	for _, row := range rows {
+		isImportant := allUsers != nil && allUsers.GetIsImportant()
+		isImportant = isImportant || userImportance[row.UserID]
+		for _, roleID := range row.RoleIds {
+			isImportant = isImportant || roleImportance[roleID]
+		}
+		resolved[row.UserID] = resolvedRecipient{
+			userID:      row.UserID,
+			isImportant: isImportant,
 		}
 	}
 
@@ -98,18 +108,9 @@ func resolveRecipients(
 		return nil, ErrRecipientNotFound
 	}
 
-	userIDs := make([]int64, 0, len(resolved))
-	for userID := range resolved {
-		userIDs = append(userIDs, userID)
-	}
-	sort.Slice(userIDs, func(i, j int) bool { return userIDs[i] < userIDs[j] })
-
-	result := make([]resolvedRecipient, 0, len(userIDs))
-	for _, userID := range userIDs {
-		result = append(result, resolvedRecipient{
-			userID:      userID,
-			isImportant: resolved[userID],
-		})
+	result := make([]resolvedRecipient, 0, len(rows))
+	for _, row := range rows {
+		result = append(result, resolved[row.UserID])
 	}
 	return result, nil
 }
