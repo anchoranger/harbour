@@ -251,11 +251,11 @@ create table dashboard_layouts
 (
     id           bigserial
         primary key,
-    dashboard_id bigint not null
+    dashboard_id bigint      not null
         references dashboard,
     component    varchar(50) not null,
-    title        text   not null,
-    data         json   not null
+    title        text        not null,
+    data         json        not null
 );
 
 create table email_codes
@@ -341,13 +341,13 @@ create table roles
 
 create table roles_policies
 (
-    role_id     bigint                                not null
+    role_id    bigint                                not null
         references roles,
-    resource    varchar(50)                           not null,
-    action      policy_action                         not null,
-    created_by  bigint                                not null
+    resource   varchar(50)                           not null,
+    action     policy_action                         not null,
+    created_by bigint                                not null
         references users,
-    created_at  timestamptz default CURRENT_TIMESTAMP not null,
+    created_at timestamptz default CURRENT_TIMESTAMP not null,
     primary key (role_id, resource)
 );
 
