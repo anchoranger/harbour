@@ -20,6 +20,7 @@ import (
 
 	"github.com/anchoranger/harbour/gen/harbour/incident/v1/incidentv1connect"
 	cargohandler "github.com/anchoranger/harbour/internal/application/cargo/handlers"
+	containerhandler "github.com/anchoranger/harbour/internal/application/container/handlers"
 
 	"github.com/anchoranger/harbour/gen/harbour/cargo/v1/cargov1connect"
 	"github.com/anchoranger/harbour/gen/harbour/container/v1/containerv1connect"
@@ -31,6 +32,7 @@ import (
 	"github.com/anchoranger/harbour/gen/harbour/tenant/v1/tenantv1connect"
 	incidenthandler "github.com/anchoranger/harbour/internal/application/incident/handlers"
 	notificationhandler "github.com/anchoranger/harbour/internal/application/notification/handlers"
+	shippinghandler "github.com/anchoranger/harbour/internal/application/shipping/handlers"
 	taskhandler "github.com/anchoranger/harbour/internal/application/task/handlers"
 	tenanthandler "github.com/anchoranger/harbour/internal/application/tenant/handlers"
 
@@ -88,13 +90,13 @@ func NewHandler(pool *database.Pool, redis *redis.Client, logger *otelzap.Logger
 	tenantv1connect.RegisterTenantServiceHandler(server, tenanthandler.NewHandler(pool, logger))
 	filev1connect.RegisterFileServiceHandler(server, filehandler.NewHandler(pool, logger, filestore))
 	cargov1connect.RegisterCargoServiceHandler(server, cargohandler.NewHandler(pool, logger))
-	containerv1connect.RegisterContainerServiceHandler(server, &containerv1connect.UnimplementedContainerServiceHandler{})
+	containerv1connect.RegisterContainerServiceHandler(server, containerhandler.NewHandler(pool, logger))
 	dashboardv1connect.RegisterUserDashboardServiceHandler(server, &dashboardv1connect.UnimplementedUserDashboardServiceHandler{})
 	dashboardv1connect.RegisterDashboardServiceHandler(server, &dashboardv1connect.UnimplementedDashboardServiceHandler{})
 	notificationv1connect.RegisterUserNotificationServiceHandler(server, notificationhandler.NewUserHandler(pool, logger))
 	notificationv1connect.RegisterAdminNotificationServiceHandler(server, notificationhandler.NewAdminHandler(pool, logger))
-	listv1connect.RegisterShippingListServiceHandler(server, &listv1connect.UnimplementedShippingListServiceHandler{})
-	movementv1connect.RegisterShippingMovementServiceHandler(server, &movementv1connect.UnimplementedShippingMovementServiceHandler{})
+	listv1connect.RegisterShippingListServiceHandler(server, shippinghandler.NewListHandler(pool, logger))
+	movementv1connect.RegisterShippingMovementServiceHandler(server, shippinghandler.NewMovementHandler(pool, logger))
 	taskv1connect.RegisterTaskServiceHandler(server, taskhandler.NewHandler(pool, logger))
 
 	mux := http.NewServeMux()
