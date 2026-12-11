@@ -22,7 +22,7 @@ services:
       start_period: 80s
   harbour-server:
     build: .
-    environment: &harbour-server-common-env
+    environment:
       TIMEZONE: ${TIMEZONE}
       DATABASE_HOST: harbour-db
       DATABASE_PORT: 5432
@@ -49,18 +49,10 @@ services:
       SMTP_HEADERS: ${SMTP_HEADERS}
     volumes:
       - ./var/harbour/files:/srv/www
+    ports:
+      - "8080:8080"
     depends_on:
       harbour-db:
         condition: service_healthy
       harbour-redis:
         condition: service_healthy
-  harbour-seed:
-    build: .
-    command: ["seed", "--tenant", "t1"]
-    environment:
-      <<: *harbour-server-common-env
-    depends_on:
-      harbour-db:
-        condition: service_healthy
-    profiles:
-      - seed
